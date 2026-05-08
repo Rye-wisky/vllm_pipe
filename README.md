@@ -2,7 +2,7 @@
 
 这是一个对应《基于 vLLM 体系结构的数据生产 Pipeline 设计》的代码实现。项目只保留真实 vLLM 推理后端，Pipeline 通过 vLLM 的 OpenAI-compatible API 发送生成请求。
 
-注意：vLLM 官方主要面向 Linux/CUDA 环境。Windows 原生环境通常不能直接运行 vLLM GPU 后端，推荐使用 WSL2 Ubuntu 或 Linux 环境运行。RTX 4060 可以用于本项目，示例配置默认使用较轻量的 `Qwen/Qwen2.5-1.5B-Instruct`。
+注意：vLLM 官方主要面向 Linux/CUDA 环境。Windows 原生环境通常不能直接运行 vLLM GPU 后端，推荐使用 WSL2 Ubuntu 或 Linux 环境运行。示例配置默认使用较轻量的 `Qwen/Qwen2.5-0.5B-Instruct`，便于课程演示快速启动；显存更充足时可以切换为 `Qwen/Qwen2.5-1.5B-Instruct`。
 
 ## 架构对应关系
 
@@ -47,11 +47,11 @@ wsl.exe --install Ubuntu
 bash scripts/setup_wsl_vllm.sh
 ```
 
-该脚本会使用 `uv venv` 创建 Linux 侧虚拟环境，并安装 `vllm` 服务端依赖。
+该脚本会使用 `uv sync --extra server` 创建 Linux 侧虚拟环境，并安装锁定版本的 `vllm` 服务端依赖。项目将 vLLM 固定为 `0.8.5.post1`，避免安装时解析到更新版本后在 CUDA 工具链上触发源码编译。
 
 ## 启动 vLLM 服务
 
-单独开一个终端，启动本地 vLLM OpenAI-compatible 服务：
+单独开一个终端，启动本地 vLLM OpenAI-compatible 服务。脚本会优先使用 `models/Qwen2.5-0.5B-Instruct`，如果本地不存在，会通过 ModelScope 下载模型，国内网络通常比直接访问 Hugging Face 更稳：
 
 ```bash
 bash scripts/start_vllm_wsl.sh
@@ -63,6 +63,14 @@ bash scripts/start_vllm_wsl.sh
 .\scripts\run_pipeline.ps1
 ```
 
+如果在 Linux 侧直接运行 Pipeline，也可以执行：
+
+```bash
+uv run python main.py --config configs/sft_qa_vllm.json
+```
+
+Pipeline 启动时会先访问 `http://localhost:8000/v1/models` 做健康检查；如果 vLLM 服务没有启动，会直接报错，而不是生成空输出文件。
+
 输出文件：
 
 ```text
@@ -70,7 +78,13 @@ outputs/sft_dataset_vllm.jsonl
 outputs/sft_metadata_vllm.jsonl
 ```
 
-如果使用其他模型，修改 `configs/sft_qa_vllm.json` 和 `scripts/start_vllm_wsl.sh` 中的模型名即可。
+如果使用其他模型，修改 `configs/sft_qa_vllm.json` 中的 `model_name`，并用环境变量覆盖服务端模型即可：
+
+```bash
+MODEL_PATH=models/Qwen2.5-1.5B-Instruct \
+SERVED_MODEL_NAME=Qwen/Qwen2.5-1.5B-Instruct \
+bash scripts/start_vllm_wsl.sh
+```
 
 ## 数据流
 

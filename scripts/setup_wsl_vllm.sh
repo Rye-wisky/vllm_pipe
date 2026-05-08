@@ -6,11 +6,9 @@ if ! command -v uv >/dev/null 2>&1; then
   export PATH="$HOME/.local/bin:$PATH"
 fi
 
-uv venv --python 3.12
-source .venv/bin/activate
-uv pip install vllm --torch-backend=auto
+uv sync --extra server
 
-python - <<'PY'
+uv run python - <<'PY'
 import torch
 print("torch:", torch.__version__)
 print("cuda available:", torch.cuda.is_available())

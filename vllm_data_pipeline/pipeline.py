@@ -22,6 +22,7 @@ class DataProductionPipeline:
         self.events = EventBus()
 
     async def run(self) -> dict[str, int]:
+        await self.inference_client.health_check()
         self._prepare_outputs()
         seeds = load_seed_records(self.config.input_path)
         self.events.publish("task_started", task_id=self.config.task_id, seeds=len(seeds))

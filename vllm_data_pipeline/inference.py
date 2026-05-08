@@ -11,8 +11,22 @@ from hashlib import sha256
 
 from .models import GeneratedResult, PromptJob, SamplingConfig, TaskConfig
 
+SFT_JSON_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "instruction": {"type": "string", "minLength": 8},
+        "input": {"type": "string"},
+        "output": {"type": "string", "minLength": 60},
+    },
+    "required": ["instruction", "input", "output"],
+    "additionalProperties": False,
+}
+
 
 class InferenceClient(ABC):
+    async def health_check(self) -> None:
+        return None
+
     @abstractmethod
     async def generate(self, job: PromptJob) -> GeneratedResult:
         raise NotImplementedError
@@ -21,6 +35,9 @@ class InferenceClient(ABC):
 class OpenAICompatibleVLLMClient(InferenceClient):
     def __init__(self, config: TaskConfig) -> None:
         self.config = config
+
+    async def health_check(self) -> None:
+        await asyncio.to_thread(self._health_check)
 
     async def generate(self, job: PromptJob) -> GeneratedResult:
         raw_output = await asyncio.to_thread(self._request, job.prompt, self.config.sampling)
@@ -33,14 +50,39 @@ class OpenAICompatibleVLLMClient(InferenceClient):
             retry_count=job.retry_count,
         )
 
+    def _health_check(self) -> None:
+        endpoint = self.config.api_base.rstrip("/") + "/models"
+        request = urllib.request.Request(endpoint, method="GET")
+        try:
+            with urllib.request.urlopen(request, timeout=10) as response:
+                body = json.loads(response.read().decode("utf-8"))
+        except urllib.error.URLError as exc:
+            raise RuntimeError(
+                f"vLLM service is not ready at {endpoint}. "
+                "Start it with `uv run vllm serve ...` before running the pipeline."
+            ) from exc
+
+        if not isinstance(body.get("data"), list):
+            raise RuntimeError(f"vLLM health check returned an unexpected response: {body}")
+
     def _request(self, prompt: str, sampling: SamplingConfig) -> str:
-        endpoint = self.config.api_base.rstrip("/") + "/completions"
+        endpoint = self.config.api_base.rstrip("/") + "/chat/completions"
         payload = {
             "model": self.config.model_name,
-            "prompt": prompt,
+            "messages": [
+                {
+                    "role": "system",
+                    "content": "你是一个严格的数据生成器，只输出符合要求的 JSON 对象。",
+                },
+                {
+                    "role": "user",
+                    "content": prompt,
+                },
+            ],
             "temperature": sampling.temperature,
             "top_p": sampling.top_p,
             "max_tokens": sampling.max_tokens,
+            "guided_json": SFT_JSON_SCHEMA,
         }
         request = urllib.request.Request(
             endpoint,
@@ -57,7 +99,8 @@ class OpenAICompatibleVLLMClient(InferenceClient):
         choices = body.get("choices") or []
         if not choices:
             raise RuntimeError(f"vLLM response has no choices: {body}")
-        return str(choices[0].get("text", ""))
+        message = choices[0].get("message") or {}
+        return str(message.get("content", ""))
 
 
 class CachedInferenceClient(InferenceClient):
@@ -65,6 +108,9 @@ class CachedInferenceClient(InferenceClient):
         self.client = client
         self.max_items = max_items
         self.cache: OrderedDict[str, GeneratedResult] = OrderedDict()
+
+    async def health_check(self) -> None:
+        await self.client.health_check()
 
     async def generate(self, job: PromptJob) -> GeneratedResult:
         key = self._cache_key(job)
