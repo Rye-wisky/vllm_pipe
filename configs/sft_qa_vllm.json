@@ -1,0 +1,20 @@
+{
+  "task_id": "sft_vllm_demo",
+  "task_type": "sft_qa",
+  "model_name": "Qwen/Qwen2.5-1.5B-Instruct",
+  "backend": "vllm",
+  "api_base": "http://localhost:8000/v1",
+  "input_path": "../data/seeds.jsonl",
+  "output_path": "../outputs/sft_dataset_vllm.jsonl",
+  "metadata_path": "../outputs/sft_metadata_vllm.jsonl",
+  "concurrency": 4,
+  "max_retries": 1,
+  "min_output_length": 20,
+  "quality_threshold": 0.55,
+  "sampling": {
+    "temperature": 0.7,
+    "top_p": 0.9,
+    "max_tokens": 384
+  },
+  "prompt_template": "请根据给定主题生成一条高质量 SFT 数据。\n\n主题：{topic}\n\n要求：\n1. instruction 是用户可能提出的问题；\n2. input 可以为空字符串；\n3. output 应准确、完整、适合用于模型微调；\n4. 必须输出 JSON，不要输出额外解释。\n\n输出格式：\n{{\n  \"instruction\": \"...\",\n  \"input\": \"\",\n  \"output\": \"...\"\n}}"
+}
